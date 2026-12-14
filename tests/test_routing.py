@@ -182,7 +182,7 @@ def test_reroute_supersedes_and_follows_flags(db):
     assert [s.status for s in all_steps] == ["superseded", "superseded", "pending", "waiting"]
     assert all_steps[2].assigned_to == "U05" and q.approval_level == "vp_sales"
     # flag appears -> back to step 0
-    db.add(QuoteFlag(quote_id=q.id, code="manual_price", status="open"))
+    db.add(QuoteFlag(quote_id=q.id, code="low_confidence", status="open"))
     db.flush()
     route_quote(db, q, actor_id="S01")
     assert brief(steps_of(db, q, "pending")) == [(0, "S01", "pending")]

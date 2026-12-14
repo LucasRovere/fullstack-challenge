@@ -1,18 +1,16 @@
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import COOKIE_NAME, get_current_user_optional
 from app.models import User
+from app.web import load_nav, templates
 
-router = APIRouter(include_in_schema=False)
-templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
+router = APIRouter(include_in_schema=False, dependencies=[Depends(load_nav)])
 
 
 @router.get("/")
@@ -29,7 +27,7 @@ def index(
 
 @router.post("/login")
 def login(user_id: str = Form(...), db: Session = Depends(get_db)):
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse("/inbox", status_code=303)
     if db.get(User, user_id) is not None:
         resp.set_cookie(COOKIE_NAME, user_id, httponly=True, samesite="lax")
     return resp

@@ -72,5 +72,22 @@ Phase 3 (approval routing):
   `route_quote` is re-runnable: non-final steps become `superseded`. Audit: `quote.routed`, `step.created`, `step.superseded`.
 - `DRAFT_PIPELINE` now ends with `route_quote_step`; `/quotes` shows approval level, current assignee and steps.
 
+Phase 4 (review and approve):
+
+- `app/review.py` services, each in one transaction (the router commits), audited with before/after of changed fields,
+  checking `quote.version` (atomic compare-and-bump; mismatch -> 409): `resolve_flag`, `edit_line`, `complete_review`,
+  `approve_step`, `reject_step`. Only the step's `assigned_to` may act (403); approved/rejected quotes are read-only (409).
+  Specialists edit lines at step 0 or 2 (managers cannot); an edit at step 2 re-prices, re-syncs flags and re-routes.
+- Flag resolutions: `confirmed` (note required), `backorder`, `accepted`, `remove` (line removed), `substitute`
+  (new part number: re-priced, stock re-checked; reopened if the new part has the same problem).
+- Manual price (`unit_price` on a line): `price_source=manual`, flag `manual_price`. A price change needs a different
+  person's approval (rule 2), so it does not block step 0 but forces step 1 to at least `regional_manager`.
+- API: `GET /api/quotes`, `GET /api/quotes/{id}`, `GET /api/quotes/{id}/audit`, `POST .../flags/{flag_id}/resolve`,
+  `PATCH .../lines/{line_id}`, `POST .../steps/{step_id}/approve|reject|complete-review`. Mutating bodies include
+  `version`; they use the cookie user (401 without one). Errors: 403, 404, 409, 422.
+- UI: `/inbox` (landing page after picking a user; nav shows the count), `/quotes` (links to detail), `/quotes/{id}`
+  (lines, flags with resolve forms, line edit forms, steps, approve/reject/complete-review forms for the assignee, audit
+  timeline in America/Chicago). Forms POST then 303; errors render on the page with the HTTP status.
+
 Current user is kept in the `user_id` cookie (no authentication). Use the
 `get_current_user` / `get_current_user_optional` dependencies from `app/deps.py`.

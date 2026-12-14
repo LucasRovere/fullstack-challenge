@@ -7,7 +7,7 @@
   <tr><th>ID</th><th>Draft</th><th>Customer</th><th>Status</th><th>List total</th><th>Net total</th><th>Effective discount</th><th>Open flags</th><th>Approval level</th><th>Current assignee</th><th>Steps</th></tr>
   {% for q, customer, n_flags in rows %}
   <tr>
-    <td>{{ q.id }}</td><td>{{ q.draft_id }}</td><td>{{ q.customer_id }} {{ customer }}</td><td>{{ q.status }}</td>
+    <td><a href="/quotes/{{ q.id }}">{{ q.id }}</a></td><td>{{ q.draft_id }}</td><td>{{ q.customer_id }} {{ customer }}</td><td>{{ q.status }}</td>
     <td>${{ "{:,.2f}".format(q.list_total) }}</td><td>${{ "{:,.2f}".format(q.net_total) }}</td>
     <td>{{ "{:.2f}".format(q.effective_discount_pct) }}%</td><td>{{ n_flags }}</td>
     <td>{{ q.approval_level or "" }}</td>

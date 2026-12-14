@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Inbox - Ridgeline Quote Approvals{% endblock %}
+{% block content %}
+<h1>Inbox</h1>
+<p class="muted">Logged in as {{ user.name }} ({{ user.role }}) &middot; <a href="/switch">switch user</a></p>
+{% if rows %}
+<table>
+  <tr><th>Quote</th><th>Customer</th><th>Step</th><th>Net total</th><th>Effective discount</th><th>Open flags</th></tr>
+  {% for step, q, customer, n_flags in rows %}
+  <tr>
+    <td><a href="/quotes/{{ q.id }}">#{{ q.id }} {{ q.draft_id }}</a></td>
+    <td>{{ q.customer_id }} {{ customer }}</td>
+    <td>{{ step.sequence }}: {{ step.step_type }}</td>
+    <td>{{ q.net_total|money }}</td><td>{{ q.effective_discount_pct|pct }}</td><td>{{ n_flags }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Nothing is waiting for you.</p>{% endif %}
+{% endblock %}

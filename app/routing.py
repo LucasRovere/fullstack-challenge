@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit, clock
-from app.flags import NO_AVAILABLE_APPROVER
-from app.models import ApprovalStep, Customer, Quote, QuoteFlag, User
+from app.flags import MANUAL_PRICE, NO_AVAILABLE_APPROVER
+from app.models import ApprovalStep, Customer, Quote, QuoteFlag, QuoteLine, User
 from app.rules import Rules, load_rules
 
 SPECIALIST = "specialist"
@@ -21,6 +21,7 @@ VP_SALES = "vp_sales"
 NON_FINAL = ("waiting", "pending")
 QUOTE_STATUS_FOR_SEQUENCE = {0: "pending_review", 1: "pending_approval", 2: "pending_signoff"}
 CLEARED = "condition_cleared"
+NON_BLOCKING_CODES = (NO_AVAILABLE_APPROVER, MANUAL_PRICE)
 
 
 def _money(v: Decimal) -> str:
@@ -35,8 +36,17 @@ def _num(v: Decimal) -> str:
     return "{:,}".format(v.normalize() if v == v.to_integral() else v)
 
 
-def approval_level(rules: Rules, eff_discount: Decimal, net_total: Decimal) -> Tuple[str, str]:
-    """(level, reason). Strict '>' on discount; '>=' on net total: exactly 15 -> specialist, exactly 25 -> manager."""
+MANUAL_PRICE_REASON = "manual price needs approval by a different person"
+
+
+def approval_level(
+    rules: Rules, eff_discount: Decimal, net_total: Decimal, manual_price: bool = False
+) -> Tuple[str, str]:
+    """(level, reason). Strict '>' on discount; '>=' on net total: exactly 15 -> specialist, exactly 25 -> manager.
+
+    A manual price (rule 2: a price change a person must approve) lifts a specialist-only quote to at least
+    regional manager, so the specialist who set the price is never the only approver.
+    """
     if eff_discount > rules.vp_discount_over_pct:
         return VP_SALES, "discount %s%% > %s%%" % (_pct(eff_discount), _num(rules.vp_discount_over_pct))
     reasons = []
@@ -44,6 +54,8 @@ def approval_level(rules: Rules, eff_discount: Decimal, net_total: Decimal) -> T
         reasons.append("discount %s%% > %s%%" % (_pct(eff_discount), _num(rules.manager_discount_over_pct)))
     if net_total >= rules.manager_net_total_at_least:
         reasons.append("net total %s >= %s" % (_money(net_total), _money(rules.manager_net_total_at_least)))
+    if manual_price:
+        reasons.append(MANUAL_PRICE_REASON)
     if reasons:
         return REGIONAL_MANAGER, "; ".join(reasons)
     return SPECIALIST, "discount %s%% <= %s%% and net total %s < %s" % (
@@ -95,12 +107,22 @@ def find_role_user(db: Session, role: str, region: Optional[str] = None) -> Opti
 
 
 def _open_flags(db: Session, quote: Quote) -> List[QuoteFlag]:
-    """Open flags that need specialist review (the routing-raised no_available_approver does not count)."""
+    """Open flags that need specialist review. no_available_approver (routing-raised) and manual_price (needs a
+    manager, not a review) do not block step 0."""
     return list(db.scalars(
         select(QuoteFlag)
-        .where(QuoteFlag.quote_id == quote.id, QuoteFlag.status == "open", QuoteFlag.code != NO_AVAILABLE_APPROVER)
+        .where(
+            QuoteFlag.quote_id == quote.id, QuoteFlag.status == "open",
+            QuoteFlag.code.notin_(NON_BLOCKING_CODES),
+        )
         .order_by(QuoteFlag.id)
     ))
+
+
+def has_manual_price(db: Session, quote: Quote) -> bool:
+    return db.scalars(
+        select(QuoteLine.id).where(QuoteLine.quote_id == quote.id, QuoteLine.price_source == "manual", QuoteLine.removed.is_(False))
+    ).first() is not None
 
 
 def _step_snapshot(s: ApprovalStep) -> dict:
@@ -139,7 +161,7 @@ def route_quote(db: Session, quote: Quote, actor_id: str = audit.SYSTEM, rules: 
 
     # 3. level (stored even while flagged: it is what step 1 will use once flags are resolved)
     customer = db.get(Customer, quote.customer_id)
-    level, level_reason = approval_level(rules, quote.effective_discount_pct, quote.net_total)
+    level, level_reason = approval_level(rules, quote.effective_discount_pct, quote.net_total, has_manual_price(db, quote))
     quote.approval_level = level
     quote.rules_version = rules.version
 

@@ -1,20 +1,14 @@
 from collections import Counter
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import clock
 from app.db import get_db
 from app.models import Draft, Job
+from app.web import load_nav, templates  # noqa: F401
 
-router = APIRouter(include_in_schema=False)
-templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
-templates.env.filters["chicago"] = lambda dt: (
-    clock.to_chicago(dt).strftime("%Y-%m-%d %H:%M:%S %Z") if dt else ""
-)
+router = APIRouter(include_in_schema=False, dependencies=[Depends(load_nav)])
 
 
 @router.get("/admin/queue")

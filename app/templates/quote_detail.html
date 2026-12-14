@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Quote #{{ quote.id }} - Ridgeline Quote Approvals{% endblock %}
+{% macro delta(before, after) -%}
+  {%- set keys = ((before or {}).keys() | list) + ((after or {}).keys() | list) -%}
+  {%- for k in keys | unique -%}
+    <div><code>{{ k }}</code>: {{ (before or {}).get(k, "") }} &rarr; {{ (after or {}).get(k, "") }}</div>
+  {%- endfor -%}
+{%- endmacro %}
+{% block content %}
+<h1>Quote #{{ quote.id }} <span class="muted">{{ quote.draft_id }} / {{ quote.rfq_id }}</span></h1>
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<div class="grid">
+  <div><strong>Customer</strong> {{ quote.customer_id }} {{ customer.name }}</div>
+  <div><strong>Region</strong> {{ customer.region }}</div>
+  <div><strong>Status</strong> {{ quote.status }}</div>
+  <div><strong>List total</strong> {{ quote.list_total|money }}</div>
+  <div><strong>Net total</strong> {{ quote.net_total|money }}</div>
+  <div><strong>Effective discount</strong> {{ quote.effective_discount_pct|pct }}</div>
+  <div><strong>Approval level</strong> {{ quote.approval_level or "" }}</div>
+  <div><strong>Rules version</strong> {{ quote.rules_version or "" }}</div>
+  <div><strong>Prepared by</strong> {{ quote.prepared_by }} {{ names.get(quote.prepared_by, "") }}</div>
+  <div><strong>Version</strong> {{ quote.version }}</div>
+</div>
+
+<h2>Lines</h2>
+<table>
+  <tr><th>#</th><th>Part</th><th>Description</th><th>Qty</th><th>Price source</th><th>Unit price</th><th>Net unit</th><th>Net total</th><th>Stock</th><th>Stock as of</th><th>Flags</th></tr>
+  {% for l in lines %}
+  <tr{% if l.removed %} class="muted" style="text-decoration: line-through"{% endif %}>
+    <td>{{ l.line_no }}</td><td>{{ l.part_number }}</td><td>{{ l.description or "" }}</td><td>{{ l.quantity }} {{ l.unit }}</td>
+    <td>{{ l.price_source }}</td><td>{{ "{:,.4f}".format(l.unit_price) }}</td><td>{{ "{:,.4f}".format(l.net_unit_price) }}</td><td>{{ l.line_net_total|money }}</td>
+    <td>{{ l.stock_status }}{% if l.stock_by_warehouse %}: {% for w, n in l.stock_by_warehouse.items() %}{{ w }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>
+    <td>{{ l.stock_as_of|chicago }}</td>
+    <td>{% for f in flags if f.line_id == l.id %}<span class="{{ 'flag-open' if f.status == 'open' else 'muted' }}">{{ f.code }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Flags</h2>
+{% if flags %}
+<table>
+  <tr><th>ID</th><th>Line</th><th>Code</th><th>Status</th><th>Detail</th><th>Resolution</th></tr>
+  {% for f in flags %}
+  <tr>
+    <td>{{ f.id }}</td>
+    <td>{% if f.line_id %}{{ line_by_id[f.line_id].line_no }} {{ line_by_id[f.line_id].part_number }}{% else %}quote{% endif %}</td>
+    <td class="{{ 'flag-open' if f.status == 'open' }}">{{ f.code }}</td><td>{{ f.status }}</td><td><code>{{ f.detail or "" }}</code></td>
+    <td>{% if f.status == "resolved" %}{{ f.resolution }}{% if f.resolved_by %} by {{ f.resolved_by }}{% endif %}{% if f.note %}: {{ f.note }}{% endif %}
+      {% elif can_resolve %}
+      <form class="inline" method="post" action="/quotes/{{ quote.id }}/flags/{{ f.id }}/resolve">
+        <input type="hidden" name="version" value="{{ quote.version }}">
+        <select name="resolution">{% for r in resolutions %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+        <input type="text" name="note" placeholder="note (required for confirmed)">
+        <input type="text" name="part_number" placeholder="new part (substitute)">
+        <button type="submit">Resolve</button>
+      </form>
+      {% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No flags.</p>{% endif %}
+
+{% if can_edit %}
+<h2>Edit lines</h2>
+{% for l in lines if not l.removed %}
+<form class="inline" method="post" action="/quotes/{{ quote.id }}/lines/{{ l.id }}/edit">
+  <input type="hidden" name="version" value="{{ quote.version }}">
+  Line {{ l.line_no }}:
+  <input type="number" name="quantity" min="1" placeholder="qty {{ l.quantity }}" style="width:6rem">
+  <input type="text" name="part_number" placeholder="part {{ l.part_number }}" style="width:9rem">
+  <input type="text" name="unit_price" placeholder="manual price" style="width:8rem">
+  <label><input type="checkbox" name="remove" value="1"> remove</label>
+  <button type="submit">Save</button>
+</form><br>
+{% endfor %}
+{% endif %}
+
+<h2>Approval steps</h2>
+<table>
+  <tr><th>Seq</th><th>Step</th><th>Status</th><th>Assigned to</th><th>Original</th><th>Routing reason</th><th>Decision</th></tr>
+  {% for s in steps %}
+  <tr>
+    <td>{{ s.sequence }}</td><td>{{ s.step_type }}</td><td class="st-{{ s.status }}">{{ s.status }}</td>
+    <td>{{ s.assigned_to or "" }} {{ names.get(s.assigned_to, "") }}</td>
+    <td>{% if s.original_assignee and s.original_assignee != s.assigned_to %}{{ s.original_assignee }} {{ names.get(s.original_assignee, "") }}{% endif %}</td>
+    <td>{{ s.routing_reason or "" }}</td>
+    <td>{% if s.decided_by %}{{ s.decided_by }} {{ s.decided_at|chicago }}{% if s.comment %}: {{ s.comment }}{% endif %}{% endif %}</td>
+  </tr>
+  {% if s.id in mine and quote.status not in ("approved", "rejected") %}
+  <tr><td></td><td colspan="6">
+    {% if s.sequence == 0 %}
+    <form class="inline" method="post" action="/quotes/{{ quote.id }}/steps/{{ s.id }}/complete-review">
+      <input type="hidden" name="version" value="{{ quote.version }}">
+      <input type="text" name="comment" placeholder="comment (optional)">
+      <button type="submit">Complete review</button>
+    </form>
+    {% else %}
+    <form class="inline" method="post" action="/quotes/{{ quote.id }}/steps/{{ s.id }}/approve">
+      <input type="hidden" name="version" value="{{ quote.version }}">
+      <input type="text" name="comment" placeholder="comment (optional)">
+      <button type="submit">Approve</button>
+    </form>
+    {% endif %}
+    <form class="inline" method="post" action="/quotes/{{ quote.id }}/steps/{{ s.id }}/reject">
+      <input type="hidden" name="version" value="{{ quote.version }}">
+      <input type="text" name="comment" placeholder="comment (required)">
+      <button type="submit">Reject</button>
+    </form>
+  </td></tr>
+  {% endif %}
+  {% endfor %}
+</table>
+
+<h2>Audit</h2>
+<table>
+  <tr><th>Time (Chicago)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Change</th></tr>
+  {% for e in events %}
+  <tr>
+    <td>{{ e.occurred_at|chicago }}</td><td>{{ names.get(e.actor_id, e.actor_id) }}</td><td>{{ e.action }}</td>
+    <td>{{ e.entity_type }} {{ e.entity_id }}</td><td>{{ delta(e.before, e.after) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}
