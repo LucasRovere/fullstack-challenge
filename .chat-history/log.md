@@ -63,3 +63,8 @@
 - user_prompt: "Ignore data flow for now. For observability we should use Sentry. Authentication is implied in postgres, we need a users table. The rest is out of scope. I want a simple diagram. Trigger this in the background"
 - assistant_response_summary: "Launched Sonnet background agent to replace the README 'Future production architecture (speculative)' section with a simple mermaid flowchart: browser, React SPA on S3, API Gateway, API Lambda (FastAPI), SQS + DLQ, consumer Lambda, PostgreSQL with users table for auth (no Cognito), Ridgeline Stock API, Sentry; Terraform-managed AWS; removed data ingestion, EventBridge, SES, AppConfig, Secrets Manager, RDS Proxy, CloudFront/WAF. Single commit to main as LucasRovere."
 - files_affected: "none"
+---
+- timestamp: "2026-12-14T19:58:33Z"
+- user_prompt: "(Diagram agent report: commit 5c6917a pushed, README production section replaced with simple mermaid flowchart)"
+- assistant_response_summary: "Verified 5c6917a on origin/main by LucasRovere. Relayed the simplified diagram: Browser, S3 React SPA, API Gateway, API Lambda (FastAPI), SQS + DLQ, consumer Lambda, PostgreSQL incl. users table, Ridgeline Stock API, Sentry, inside a Terraform-managed AWS subgraph, plus key-changes bullets."
+- files_affected: "none"
