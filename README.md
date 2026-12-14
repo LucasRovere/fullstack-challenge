@@ -120,3 +120,93 @@ no float in money code (AST scan), no writes to `data/` (static scan plus a fing
 - No send step: an `approved` quote is not pushed to SAP or emailed. Next: an outbound job with idempotency keys.
 - Region lookup picks the first manager of the customer's region; no delegation rules beyond `backup_approver_id`; no notifications.
 - Pagination is offset-based; the audit log has no export.
+
+## Future production architecture (speculative)
+
+Target: AWS, provisioned with Terraform in this repo. Not implemented; this is the intended direction.
+
+```mermaid
+flowchart LR
+    subgraph Users
+        U[Specialists / Managers / VP<br/>browser]
+    end
+
+    subgraph Identity
+        IDP[Corporate IdP<br/>SAML / OIDC]
+        COG[Amazon Cognito<br/>federated user pool]
+    end
+
+    subgraph Edge
+        CF[CloudFront + WAF]
+        S3UI[(S3<br/>React SPA build)]
+    end
+
+    subgraph API
+        APIGW[API Gateway HTTP API<br/>JWT authorizer]
+        LAPI[Lambda: API<br/>FastAPI via Mangum]
+    end
+
+    subgraph Processing
+        SQS[[SQS: drafts queue]]
+        DLQ[[SQS: dead-letter queue]]
+        LWORK[Lambda: draft consumer<br/>pricing, stock, flags, routing]
+    end
+
+    subgraph RefData[Reference data ingestion]
+        S3EXP[(S3: nightly SAP export<br/>CSV drop)]
+        LREF[Lambda: reference loader]
+    end
+
+    subgraph Data[VPC private subnets]
+        PROXY[RDS Proxy]
+        PG[(Aurora PostgreSQL<br/>Serverless v2)]
+    end
+
+    subgraph External
+        EXTRACT[Extraction team<br/>draft producer]
+        STOCK[Ridgeline Stock API<br/>owned by IT]
+        EB[EventBridge<br/>quote.approved]
+    end
+
+    subgraph Ops
+        SM[Secrets Manager]
+        CFG[AppConfig<br/>approval rules]
+        CW[CloudWatch logs, metrics,<br/>alarms, X-Ray]
+        SES[SES: approver notifications]
+    end
+
+    U -->|HTTPS| CF
+    CF -->|static| S3UI
+    CF -->|/api/*| APIGW
+    U -.->|login| COG
+    COG -.->|federation| IDP
+    APIGW -->|validates JWT| COG
+    APIGW --> LAPI
+
+    EXTRACT -->|POST /api/drafts<br/>IAM auth| APIGW
+    LAPI -->|enqueue draft| SQS
+    SQS --> LWORK
+    SQS -->|maxReceiveCount 3| DLQ
+    LWORK -->|batch lookup, retry| STOCK
+
+    S3EXP -->|object created| LREF
+    LREF --> PROXY
+    LAPI --> PROXY
+    LWORK --> PROXY
+    PROXY --> PG
+
+    LAPI --> SM
+    LWORK --> SM
+    LWORK --> CFG
+    LAPI --> CFG
+    LAPI -->|step assigned| SES
+    LWORK -->|step assigned| SES
+    LAPI -->|on final approval| EB
+
+    LAPI -.-> CW
+    LWORK -.-> CW
+    LREF -.-> CW
+    DLQ -.->|depth alarm| CW
+```
+
+Key changes from the current build: Cognito replaces the cookie user picker; SQS + DLQ replace the `jobs` table and in-process worker; Postgres + Alembic replace SQLite + `create_all` (audit immutability via triggers and revoked UPDATE/DELETE grants); rules move from `rules.json` to AppConfig; Python upgraded to 3.12+ (3.9 is EOL and no longer a Lambda runtime); `APP_NOW` must be unset in production.
