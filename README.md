@@ -44,9 +44,22 @@ Phase 1 (queue, intake, duplicates, audit):
 - CLI: `python -m app.cli load-sample [--drain]`, `python -m app.cli drain`
 - A background worker thread starts with the app (`WORKER_ENABLED`, `WORKER_POLL_SECONDS`). Business time comes from
   `APP_NOW` (default `2026-10-12T09:30:00-05:00`, empty = real time); job retry/backoff uses real wall time.
-- `process_draft` currently only detects duplicates (same `rfq_id` + same lines, other draft created within the previous
-  24h, inclusive) and marks drafts `processed`/`duplicate`. Phase 2 extends `DRAFT_PIPELINE` in `app/handlers.py`.
+- `process_draft` detects duplicates (same `rfq_id` + same lines, other draft created within the previous
+  24h, inclusive), runs `DRAFT_PIPELINE` (`app/handlers.py`) for the rest and marks drafts `processed`/`duplicate`.
 - `audit_events` is append-only (SQLite triggers abort UPDATE/DELETE).
+
+Phase 2 (pricing and stock):
+
+- `app/pricing.py` (pure Decimal functions: contract lookup, line pricing, totals, effective discount),
+  `app/stock_client.py` (httpx; batch endpoint in chunks of 50; 3 attempts honouring `retry_after_seconds`; injectable
+  `sleep`; `unavailable` when exhausted; `set_stock_client()` swaps the client), `app/flags.py` (all flag codes;
+  `sync_flags` is idempotent: resolved flags stay resolved, gone conditions auto-clear as `condition_cleared`),
+  `app/quoting.py` (pipeline step: quote + lines + totals + flags, status `processing`, audits `quote.created`,
+  `quote.priced`, `flag.raised`). `manual_price` and `no_available_approver` are defined but raised in later phases.
+- The worker talks to `STOCK_API_URL` (default `http://localhost:8080`); run the mock with
+  `MOCK_FAILURE_RATE=0 python data/mock_stock_api.py`. Staleness (24h stock, 36h export) uses business time (`APP_NOW`).
+- `GET /quotes` - quotes with totals, effective discount and open flag count. Tests never touch the network
+  (autouse fixture injects a fixture-backed stock fake).
 
 Current user is kept in the `user_id` cookie (no authentication). Use the
 `get_current_user` / `get_current_user_optional` dependencies from `app/deps.py`.

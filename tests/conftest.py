@@ -11,6 +11,8 @@ from app.main import app
 from app.queue import SqliteQueue
 from app.routers.drafts import get_queue
 from app.seed import seed
+from app.stock_client import set_stock_client
+from tests.fakes import FixtureStockClient
 from app.worker import Worker
 
 
@@ -74,3 +76,12 @@ def worker(session_factory, queue):
     import app.handlers  # noqa: F401  (registers process_draft)
 
     return Worker(session_factory, queue)  # never .start(): no background thread in tests
+
+
+@pytest.fixture(autouse=True)
+def stock_client():
+    """Every test gets a fixture-backed stock client: nothing ever touches the network."""
+    fake = FixtureStockClient()
+    set_stock_client(fake)
+    yield fake
+    set_stock_client(None)

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Quotes - Ridgeline Quote Approvals{% endblock %}
+{% block content %}
+<h1>Quotes</h1>
+{% if rows %}
+<table>
+  <tr><th>ID</th><th>Draft</th><th>Customer</th><th>Status</th><th>List total</th><th>Net total</th><th>Effective discount</th><th>Open flags</th></tr>
+  {% for q, customer, n_flags in rows %}
+  <tr>
+    <td>{{ q.id }}</td><td>{{ q.draft_id }}</td><td>{{ q.customer_id }} {{ customer }}</td><td>{{ q.status }}</td>
+    <td>${{ "{:,.2f}".format(q.list_total) }}</td><td>${{ "{:,.2f}".format(q.net_total) }}</td>
+    <td>{{ "{:.2f}".format(q.effective_discount_pct) }}%</td><td>{{ n_flags }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No quotes yet.</p>{% endif %}
+{% endblock %}

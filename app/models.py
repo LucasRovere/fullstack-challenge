@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import DDL, JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, event
+from sqlalchemy import DDL, JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -106,6 +106,69 @@ class Draft(Base):
     raw_json: Mapped[dict] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String, default="received")  # received|processed|duplicate|failed
     duplicate_of: Mapped[Optional[str]] = mapped_column(ForeignKey("drafts.id"), nullable=True)
+
+
+class Quote(Base):
+    __tablename__ = "quotes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    draft_id: Mapped[str] = mapped_column(ForeignKey("drafts.id"), unique=True)
+    rfq_id: Mapped[str] = mapped_column(String, index=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"))
+    prepared_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    # processing|pending_review|pending_approval|pending_signoff|approved|rejected
+    status: Mapped[str] = mapped_column(String, default="processing")
+    proposed_discount_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))
+    list_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    net_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    effective_discount_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4), default=Decimal("0"))
+    approval_level: Mapped[Optional[str]] = mapped_column(String, nullable=True)  # specialist|regional_manager|vp_sales
+    rules_version: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    reference_exported_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # optimistic lock
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class QuoteLine(Base):
+    __tablename__ = "quote_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"), index=True)
+    line_no: Mapped[int] = mapped_column(Integer)
+    part_number: Mapped[str] = mapped_column(String)  # no FK: unknown parts are flagged, not rejected
+    description: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit: Mapped[str] = mapped_column(String)
+    extraction_confidence: Mapped[Optional[float]] = mapped_column(Numeric(4, 3, asdecimal=False), nullable=True)
+    list_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    contract_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 4), nullable=True)
+    price_source: Mapped[str] = mapped_column(String, default="list")  # contract|list|manual
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    discount_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))
+    net_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    line_list_total: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    line_net_total: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    stock_by_warehouse: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    stock_as_of: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # naive UTC
+    stock_status: Mapped[str] = mapped_column(String, default="unavailable")  # in_stock|out_of_stock|not_found|unavailable
+    removed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class QuoteFlag(Base):
+    __tablename__ = "quote_flags"
+    __table_args__ = (Index("ix_quote_flags_quote_status", "quote_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"))
+    line_id: Mapped[Optional[int]] = mapped_column(ForeignKey("quote_lines.id"), nullable=True)
+    code: Mapped[str] = mapped_column(String)
+    detail: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="open")  # open|resolved
+    resolution: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    resolved_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class AuditEvent(Base):
