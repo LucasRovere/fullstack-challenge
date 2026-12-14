@@ -2,19 +2,30 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.routers import session, ui
+from app.config import get_settings
+from app.routers import admin, drafts, session, ui
 from app.seed import init_db
+from app.worker import build_worker
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()  # create tables + idempotent seed
-    yield
+    worker = build_worker() if get_settings().worker_enabled else None
+    if worker:
+        worker.start()
+    try:
+        yield
+    finally:
+        if worker:
+            worker.stop()
 
 
 app = FastAPI(title="Ridgeline Quote Approvals", lifespan=lifespan)
 app.include_router(session.router)
 app.include_router(ui.router)
+app.include_router(drafts.router)
+app.include_router(admin.router)
 
 
 @app.get("/health")

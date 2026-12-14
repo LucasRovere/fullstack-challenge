@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Queue - Ridgeline Quote Approvals{% endblock %}
+{% block content %}
+<h1>Queue</h1>
+<h2>Jobs</h2>
+<p class="muted">{% for s, n in job_counts %}{{ s }}: {{ n }}{% if not loop.last %} &middot; {% endif %}{% else %}no jobs{% endfor %}</p>
+{% if jobs %}
+<table>
+  <tr><th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Available at</th><th>Payload</th><th>Last error</th></tr>
+  {% for j in jobs %}
+  <tr>
+    <td>{{ j.id }}</td><td>{{ j.job_type }}</td><td class="st-{{ j.status }}">{{ j.status }}</td>
+    <td>{{ j.attempts }}/{{ j.max_attempts }}</td><td>{{ j.available_at|chicago }}</td>
+    <td><code>{{ j.payload }}</code></td><td>{{ j.last_error or "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+<h2>Drafts</h2>
+<p class="muted">{% for s, n in draft_counts %}{{ s }}: {{ n }}{% if not loop.last %} &middot; {% endif %}{% else %}no drafts{% endfor %}</p>
+{% if drafts %}
+<table>
+  <tr><th>Draft</th><th>RFQ</th><th>Customer</th><th>Prepared by</th><th>Created</th><th>Status</th><th>Duplicate of</th></tr>
+  {% for d in drafts %}
+  <tr>
+    <td>{{ d.id }}</td><td>{{ d.rfq_id }}</td><td>{{ d.customer_id }}</td><td>{{ d.prepared_by }}</td>
+    <td>{{ d.created_at|chicago }}</td><td class="st-{{ d.status }}">{{ d.status }}</td><td>{{ d.duplicate_of or "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

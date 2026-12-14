@@ -115,6 +115,9 @@ def seed(db: Session, data_dir: Path = DEFAULT_DATA_DIR) -> Dict[str, int]:
 
 def init_db() -> Dict[str, int]:
     Base.metadata.create_all(engine)
+    # create_all skips indexes added to pre-existing tables
+    for ix in ContractPrice.__table__.indexes:
+        ix.create(engine, checkfirst=True)
     with SessionLocal() as db:
         return seed(db)
 

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import DDL, JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -46,6 +46,7 @@ class Product(Base):
 
 class ContractPrice(Base):
     __tablename__ = "contract_prices"
+    __table_args__ = (Index("ix_contract_prices_customer_part", "customer_id", "part_number"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), index=True)
@@ -65,3 +66,71 @@ class ReferenceDataMeta(Base):
     exported_at_raw: Mapped[str] = mapped_column(String)  # original ISO string with offset
     exported_at: Mapped[datetime] = mapped_column(DateTime)  # naive, UTC
     loaded_at: Mapped[datetime] = mapped_column(DateTime)  # naive, UTC
+
+
+class Job(Base):
+    """Queue row (SqliteQueue)."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_queue_status_available", "queue", "status", "available_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    queue: Mapped[str] = mapped_column(String, default="default")
+    job_type: Mapped[str] = mapped_column(String)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String, default="queued")  # queued|processing|done|failed|dead
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    available_at: Mapped[datetime] = mapped_column(DateTime)
+    locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    locked_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Draft(Base):
+    """Incoming draft quote as received (before any quote exists)."""
+
+    __tablename__ = "drafts"
+    __table_args__ = (Index("ix_drafts_rfq_lines_hash", "rfq_id", "lines_hash"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # draft_id
+    rfq_id: Mapped[str] = mapped_column(String, index=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"))
+    prepared_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    proposed_discount_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # from the draft (naive UTC)
+    received_at: Mapped[datetime] = mapped_column(DateTime)  # when we got it (naive UTC)
+    lines_hash: Mapped[str] = mapped_column(String)
+    raw_json: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String, default="received")  # received|processed|duplicate|failed
+    duplicate_of: Mapped[Optional[str]] = mapped_column(ForeignKey("drafts.id"), nullable=True)
+
+
+class AuditEvent(Base):
+    """Append-only audit log; UPDATE/DELETE are blocked by SQLite triggers."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime)
+    actor_id: Mapped[str] = mapped_column(String)  # user id or "system"; no FK
+    action: Mapped[str] = mapped_column(String, index=True)
+    entity_type: Mapped[str] = mapped_column(String)
+    entity_id: Mapped[str] = mapped_column(String)
+    quote_id: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+    before: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    after: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    context: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+
+
+for _op in ("UPDATE", "DELETE"):
+    event.listen(
+        AuditEvent.__table__,
+        "after_create",
+        DDL(
+            "CREATE TRIGGER IF NOT EXISTS audit_events_no_%s BEFORE %s ON audit_events "
+            "BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END" % (_op.lower(), _op)
+        ).execute_if(dialect="sqlite"),
+    )
