@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Customer, Quote, QuoteFlag
+from app.models import ApprovalStep, Customer, Quote, QuoteFlag, User
 from app.routers.admin import templates
 
 router = APIRouter(include_in_schema=False)
@@ -23,4 +23,8 @@ def quotes_list(request: Request, db: Session = Depends(get_db)):
         .outerjoin(open_flags, open_flags.c.quote_id == Quote.id)
         .order_by(Quote.id)
     ).all()
-    return templates.TemplateResponse(request, "quotes.html", {"rows": rows})
+    steps = {}
+    for st in db.scalars(select(ApprovalStep).where(ApprovalStep.status != "superseded").order_by(ApprovalStep.sequence)):
+        steps.setdefault(st.quote_id, []).append(st)
+    names = {u.id: u.name for u in db.scalars(select(User))}
+    return templates.TemplateResponse(request, "quotes.html", {"rows": rows, "steps": steps, "names": names})

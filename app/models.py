@@ -197,3 +197,22 @@ for _op in ("UPDATE", "DELETE"):
             "BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END" % (_op.lower(), _op)
         ).execute_if(dialect="sqlite"),
     )
+
+
+class ApprovalStep(Base):
+    __tablename__ = "approval_steps"
+    __table_args__ = (Index("ix_approval_steps_quote_status", "quote_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"))
+    sequence: Mapped[int] = mapped_column(Integer)  # 0 review, 1 manager, 2 sign-off
+    step_type: Mapped[str] = mapped_column(String)  # specialist_review|manager_approval|specialist_signoff
+    required_role: Mapped[str] = mapped_column(String)
+    assigned_to: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    original_assignee: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    routing_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="waiting")  # waiting|pending|approved|rejected|superseded
+    decided_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    comment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)

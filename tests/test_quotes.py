@@ -64,8 +64,7 @@ def test_sample_quotes_totals_and_flags(client, db, worker):
         q = quotes[did]
         assert (q.list_total, q.net_total, q.effective_discount_pct) == (D(lt), D(nt), D(eff)), did
         assert flag_set(db, q) == flg, did
-        assert q.status == "processing" and q.version == 1
-        assert q.approval_level is None  # routing is phase 3
+        assert q.status.startswith("pending_") and q.version == 1  # routed (see test_sample_routing)
         assert q.reference_exported_at == datetime(2026, 10, 11, 7, 0)
     # contract lines: exactly the ones derived from the CSV (valid today)
     for did, q in quotes.items():
@@ -100,10 +99,10 @@ def test_audit_trail_for_quote(client, db, worker):
     import_and_drain(client, worker)
     q = db.scalars(select(Quote).where(Quote.draft_id == "DQ-24109")).one()
     evs = db.scalars(select(AuditEvent).where(AuditEvent.quote_id == q.id).order_by(AuditEvent.id)).all()
-    assert [e.action for e in evs] == ["quote.created", "quote.priced", "flag.raised", "flag.raised"]
+    assert [e.action for e in evs] == ["quote.created", "quote.priced", "flag.raised", "flag.raised", "step.created", "quote.routed"]
     assert {e.actor_id for e in evs} == {SYSTEM}
     assert evs[1].after == {"list_total": "1727.00", "net_total": "1409.86", "effective_discount_pct": "18.3636"}
-    assert {e.after["code"] for e in evs[2:]} == {"low_confidence", "stale_stock"}
+    assert {e.after["code"] for e in evs[2:4]} == {"low_confidence", "stale_stock"}
     dup_quotes = db.scalars(select(Quote).where(Quote.draft_id == "DQ-24110")).all()
     assert dup_quotes == []
 
@@ -174,7 +173,7 @@ def test_stock_unavailable_flag_and_processing_continues(client, db, worker, sto
     l1 = db.scalars(select(QuoteLine).where(QuoteLine.quote_id == q.id)).one()
     assert l1.stock_status == "unavailable" and l1.stock_as_of is None
     assert flag_set(db, q) == {(1, "stock_unavailable")}
-    assert q.status == "processing" and q.list_total == D("9.30")
+    assert q.status == "pending_review" and q.list_total == D("9.30")
 
 
 def test_part_missing_from_products_is_not_found_flag(client, db, worker):
@@ -247,3 +246,44 @@ def test_quotes_page(client, worker):
     assert "$1,409.86" in row and "18.36%" in row and "<td>2</td>" in row  # 2 open flags
     assert "DQ-24110" not in r.text  # duplicate: no quote
     assert "$47,652.00" in r.text and "Halvorsen Packaging" in r.text
+
+
+# Hand-derived routing at 2026-10-12 (U02 Central manager OOO 10/12-10/16 -> backup U04).
+# draft: (quote status, approval level, [(sequence, assigned_to, step status)])
+# Flagged quotes get only step 0 (preparer); level shown is what step 1 will use after review.
+EXPECTED_ROUTING = {
+    "DQ-24101": ("pending_signoff", "specialist", [(2, "S01", "pending")]),  # 8.00%, net 435.23
+    "DQ-24102": ("pending_approval", "regional_manager", [(1, "U01", "pending"), (2, "S02", "waiting")]),  # C1008 West
+    "DQ-24103": ("pending_review", "vp_sales", [(0, "S01", "pending")]),  # 26.22% > 25
+    "DQ-24104": ("pending_review", "vp_sales", [(0, "S03", "pending")]),  # 30%
+    "DQ-24105": ("pending_review", "specialist", [(0, "S02", "pending")]),  # 5%, net 471.20
+    "DQ-24106": ("pending_approval", "regional_manager", [(1, "U04", "pending"), (2, "S03", "waiting")]),  # net 47652, C1001 Central U02 OOO
+    "DQ-24107": ("pending_review", "regional_manager", [(0, "S01", "pending")]),  # 15.38% > 15
+    "DQ-24108": ("pending_review", "specialist", [(0, "S02", "pending")]),  # 10%
+    "DQ-24109": ("pending_review", "regional_manager", [(0, "S03", "pending")]),  # 18.36%
+}
+
+
+def test_sample_routing(client, db, worker):
+    from app.models import ApprovalStep
+
+    import_and_drain(client, worker)
+    quotes = {q.draft_id: q for q in db.scalars(select(Quote))}
+    assert set(quotes) == set(EXPECTED_ROUTING)
+    for draft_id, (status, level, steps) in EXPECTED_ROUTING.items():
+        q = quotes[draft_id]
+        got = [
+            (s.sequence, s.assigned_to, s.status)
+            for s in db.scalars(select(ApprovalStep).where(ApprovalStep.quote_id == q.id).order_by(ApprovalStep.sequence))
+        ]
+        assert (q.status, q.approval_level, got) == (status, level, steps), draft_id
+        assert q.rules_version
+    s1 = db.scalars(select(ApprovalStep).where(ApprovalStep.quote_id == quotes["DQ-24106"].id, ApprovalStep.sequence == 1)).one()
+    assert s1.original_assignee == "U02"
+    assert s1.routing_reason == "net total 47,652.00 >= 25,000.00; U02 OOO -> U04"
+
+
+def test_quotes_page_shows_steps(client, worker):
+    import_and_drain(client, worker)
+    html = client.get("/quotes").text
+    assert "pending_approval" in html and "manager_approval" in html and "U04" in html and "specialist_signoff" in html

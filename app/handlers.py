@@ -8,15 +8,16 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.models import Draft
 from app.quoting import create_quote_step
+from app.routing import route_quote_step
 from app.queue import JobRecord
 from app.worker import registry
 
 DUPLICATE_WINDOW = timedelta(hours=24)
 
 # A pipeline step runs for every non-duplicate draft, in order, inside the job's transaction.
-# Phase 2: create_quote_step (quote + lines + pricing + flags). Phase 3 appends routing here.
+# create_quote_step (quote + lines + pricing + flags), then route_quote_step (approval steps + quote status).
 DraftStep = Callable[[Session, Draft], None]
-DRAFT_PIPELINE: List[DraftStep] = [create_quote_step]
+DRAFT_PIPELINE: List[DraftStep] = [create_quote_step, route_quote_step]
 
 
 def find_original(db: Session, draft: Draft) -> Optional[Draft]:

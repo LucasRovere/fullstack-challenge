@@ -1,6 +1,6 @@
 """Pipeline step: turn a processed draft into a priced quote with stock and flags (status `processing`).
 
-Routing/approval steps come in phase 3; the quote stays `processing` until then.
+Routing (app/routing.py) runs next in DRAFT_PIPELINE and moves the quote out of `processing`.
 """
 from typing import Dict, List
 

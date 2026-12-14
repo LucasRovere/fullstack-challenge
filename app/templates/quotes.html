@@ -4,12 +4,17 @@
 <h1>Quotes</h1>
 {% if rows %}
 <table>
-  <tr><th>ID</th><th>Draft</th><th>Customer</th><th>Status</th><th>List total</th><th>Net total</th><th>Effective discount</th><th>Open flags</th></tr>
+  <tr><th>ID</th><th>Draft</th><th>Customer</th><th>Status</th><th>List total</th><th>Net total</th><th>Effective discount</th><th>Open flags</th><th>Approval level</th><th>Current assignee</th><th>Steps</th></tr>
   {% for q, customer, n_flags in rows %}
   <tr>
     <td>{{ q.id }}</td><td>{{ q.draft_id }}</td><td>{{ q.customer_id }} {{ customer }}</td><td>{{ q.status }}</td>
     <td>${{ "{:,.2f}".format(q.list_total) }}</td><td>${{ "{:,.2f}".format(q.net_total) }}</td>
     <td>{{ "{:.2f}".format(q.effective_discount_pct) }}%</td><td>{{ n_flags }}</td>
+    <td>{{ q.approval_level or "" }}</td>
+    {% set qs = steps.get(q.id, []) %}
+    {% set cur = qs | selectattr("status", "equalto", "pending") | list %}
+    <td>{% if cur %}{{ cur[0].assigned_to }} {{ names.get(cur[0].assigned_to, "") }}{% endif %}</td>
+    <td>{% for st in qs %}{{ st.sequence }}:{{ st.step_type }} ({{ st.status }}, {{ st.assigned_to }}){% if not loop.last %}<br>{% endif %}{% endfor %}</td>
   </tr>
   {% endfor %}
 </table>

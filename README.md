@@ -61,5 +61,16 @@ Phase 2 (pricing and stock):
 - `GET /quotes` - quotes with totals, effective discount and open flag count. Tests never touch the network
   (autouse fixture injects a fixture-backed stock fake).
 
+Phase 3 (approval routing):
+
+- `app/rules.json` (versioned thresholds and roles) + `app/rules.py` loader; quotes store `rules_version` and `approval_level`.
+- `app/routing.py`: `approval_level` (eff > 25 -> `vp_sales`; eff > 15 or net >= 25000 -> `regional_manager` of the customer's
+  region; else specialist), OOO backup chain (`resolve_available`; stops on cycle/missing backup and raises the open
+  quote-level flag `no_available_approver`, keeping `assigned_to` = original), and `route_quote(db, quote, actor_id)`.
+- Steps: 0 `specialist_review` (only with open flags, assigned to the draft's `prepared_by`; quote `pending_review`),
+  else 1 `manager_approval` (if needed) and 2 `specialist_signoff`; first step `pending`, others `waiting`.
+  `route_quote` is re-runnable: non-final steps become `superseded`. Audit: `quote.routed`, `step.created`, `step.superseded`.
+- `DRAFT_PIPELINE` now ends with `route_quote_step`; `/quotes` shows approval level, current assignee and steps.
+
 Current user is kept in the `user_id` cookie (no authentication). Use the
 `get_current_user` / `get_current_user_optional` dependencies from `app/deps.py`.

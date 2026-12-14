@@ -1,0 +1,6 @@
+{
+  "version": "2026-10-r1",
+  "vp_sales": {"discount_over_pct": "25", "role": "vp_sales"},
+  "regional_manager": {"discount_over_pct": "15", "net_total_at_least": "25000", "role": "regional_manager"},
+  "specialist": {"role": "quote_specialist"}
+}

@@ -28,3 +28,8 @@
 - user_prompt: "(Phase 1 agent report: commit a2f344d pushed, 34 tests passing, DQ-24110 duplicate of DQ-24102, deviations: wall-clock job scheduling, tzdata pin)"
 - assistant_response_summary: "Verified phase 1 on origin/main (a2f344d by LucasRovere) and re-ran pytest locally (34 passed). Accepted deviations (queue backoff on wall time, business rules on APP_NOW). Launched Sonnet background agent for phase 2: quotes/quote_lines/quote_flags models, app/pricing.py, app/stock_client.py (batch 50, 3 retries honoring retry_after_seconds, unavailable fallback), app/flags.py, DRAFT_PIPELINE step creating priced quotes, /quotes list, tests with fixture-backed stock fake and live check against mock_stock_api.py."
 - files_affected: "none"
+---
+- timestamp: "2026-12-14T19:36:30Z"
+- user_prompt: "(Phase 2 agent report: commit 6669e6e pushed, 71 tests passing, per-draft pricing table, RL120374 is the active replacement not the discontinued part, deviations: price 0 for unknown parts, auto-clearing flags, stock calls before DB writes, retry-after capped at 10s)"
+- assistant_response_summary: "Verified phase 2 on origin/main (6669e6e by LucasRovere) and re-ran pytest locally (71 passed). Launched Sonnet background agent for phase 3: app/rules.json + loader, app/routing.py with route_quote (re-runnable, supersedes non-final steps), approval_steps model, step 0 specialist_review when open flags, step 1 manager_approval (vp_sales >25%, regional_manager >15% or net >= 25000), step 2 specialist_signoff, OOO backup chain with cycle detection raising no_available_approver, routing added to DRAFT_PIPELINE, steps shown on /quotes."
+- files_affected: "none"
