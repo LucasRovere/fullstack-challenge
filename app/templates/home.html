@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Home</h1>
+<p>Logged in as {{ user.name }} ({{ user.role }}) &middot; <a href="/switch">switch user</a></p>
+{% endblock %}

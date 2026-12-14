@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Choose a user</h1>
+<p class="muted">No authentication: pick who you are acting as.</p>
+<form method="post" action="/login">
+  <select name="user_id" required>
+    {% for u in users %}
+    <option value="{{ u.id }}">{{ u.name }} - {{ u.role }} ({{ u.region }})</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Continue</button>
+</form>
+{% endblock %}
