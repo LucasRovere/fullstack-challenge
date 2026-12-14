@@ -143,6 +143,18 @@ def resolve_flag_form(
                 lambda u: review.resolve_flag(db, flag, resolution, note, u, version, part_number))
 
 
+@router.post("/quotes/{quote_id}/discount")
+def edit_discount_form(
+    quote_id: int, request: Request, version: int = Form(...), proposed_discount_pct: str = Form(""),
+    user: Optional[User] = Depends(get_current_user_optional), db: Session = Depends(get_db),
+):
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(404, "quote not found")
+    return _act(request, db, user, quote_id, lambda u: review.edit_discount(
+        db, quote, _dec(proposed_discount_pct, "discount") if proposed_discount_pct.strip() else None, u, version))
+
+
 @router.post("/quotes/{quote_id}/lines/{line_id}/edit")
 def edit_line_form(
     quote_id: int, line_id: int, request: Request, version: int = Form(...), quantity: str = Form(""),

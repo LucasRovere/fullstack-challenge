@@ -18,8 +18,9 @@ DISCONTINUED = "discontinued"
 EXPIRED_CONTRACT = "expired_contract"
 MANUAL_PRICE = "manual_price"  # raised by line edits (phase 4)
 NO_AVAILABLE_APPROVER = "no_available_approver"  # raised by routing (phase 3)
+DISCOUNT_CHANGED = "discount_changed"  # raised when a specialist edits the quote discount (like manual_price)
 
-# Codes this module evaluates from data. manual_price / no_available_approver are managed elsewhere
+# Codes this module evaluates from data. manual_price / discount_changed / no_available_approver are managed elsewhere
 # and never touched by sync_flags.
 EVALUATED_CODES = frozenset(
     [LOW_CONFIDENCE, OUT_OF_STOCK, PART_NOT_FOUND, STALE_STOCK, STALE_EXPORT, STOCK_UNAVAILABLE, DISCONTINUED, EXPIRED_CONTRACT]

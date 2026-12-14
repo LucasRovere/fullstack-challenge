@@ -116,6 +116,11 @@ class LineEditIn(BaseModel):
     remove: bool = False
 
 
+class DiscountIn(BaseModel):
+    version: int
+    proposed_discount_pct: Decimal
+
+
 class DecisionIn(BaseModel):
     version: int
     comment: Optional[str] = None
@@ -192,6 +197,12 @@ def patch_line(quote_id: int, line_id: int, body: LineEditIn, db: Session = Depe
     return run(db, quote, lambda: review.edit_line(
         db, line, user, body.version, quantity=body.quantity, part_number=body.part_number,
         unit_price=body.unit_price, remove=body.remove))
+
+
+@router.patch("/{quote_id}", response_model=QuoteDetail)
+def patch_quote(quote_id: int, body: DiscountIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    quote = get_quote_or_404(db, quote_id)
+    return run(db, quote, lambda: review.edit_discount(db, quote, body.proposed_discount_pct, user, body.version))
 
 
 @router.post("/{quote_id}/steps/{step_id}/approve", response_model=QuoteDetail)

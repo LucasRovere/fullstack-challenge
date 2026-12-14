@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Audit log - Ridgeline Quote Approvals{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<form method="get" action="/audit">
+  <label>Quote <input type="text" name="quote" value="{{ quote }}" size="5" placeholder="id"></label>
+  <label>Actor <select name="actor"><option value="">any</option>{% for a in actors %}<option value="{{ a }}"{% if a == actor %} selected{% endif %}>{{ a }}{% if names.get(a) %} ({{ names[a] }}){% endif %}</option>{% endfor %}</select></label>
+  <label>Action <select name="action"><option value="">any</option>{% for a in actions %}<option value="{{ a }}"{% if a == action %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <button type="submit">Filter</button> <a href="/audit">Reset</a>
+</form>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">{{ total }} event{{ "" if total == 1 else "s" }}, newest first. Times in America/Chicago.</p>
+{% if events %}
+<table>
+  <tr><th>ID</th><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Quote</th><th>Change (before &rarr; after)</th></tr>
+  {% for e in events %}
+  <tr>
+    <td>{{ e.id }}</td><td>{{ e.occurred_at|chicago }}</td><td>{{ e.actor_id }}{% if names.get(e.actor_id) %} <span class="muted">{{ names[e.actor_id] }}</span>{% endif %}</td>
+    <td>{{ e.action }}</td><td>{{ e.entity_type }} {{ e.entity_id }}</td>
+    <td>{% if e.quote_id %}<a href="/quotes/{{ e.quote_id }}">{{ e.quote_id }}</a>{% endif %}</td>
+    <td>{% for key, b, a in e|changes %}{{ key }}: <span class="muted">{{ b }}</span> &rarr; {{ a }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p>{% if prev_url %}<a href="{{ prev_url }}">&larr; Newer</a>{% endif %} Page {{ page }} of {{ pages }} {% if next_url %}<a href="{{ next_url }}">Older &rarr;</a>{% endif %}</p>
+{% elif not error %}<p class="muted">No events match.</p>{% endif %}
+{% endblock %}

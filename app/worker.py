@@ -5,6 +5,7 @@ from typing import Callable, Dict, Optional
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import audit
 from app.config import get_settings
 from app.queue import JobRecord, QueueBackend, SqliteQueue
 
@@ -16,6 +17,19 @@ Handler = Callable[[Session, JobRecord], None]
 class HandlerRegistry:
     def __init__(self) -> None:
         self._handlers: Dict[str, Handler] = {}
+        self._dead: Dict[str, Handler] = {}
+
+    def register_dead(self, job_type: str) -> Callable[[Handler], Handler]:
+        """Register a hook that runs (own transaction) when a job of this type exhausts its attempts."""
+
+        def deco(fn: Handler) -> Handler:
+            self._dead[job_type] = fn
+            return fn
+
+        return deco
+
+    def get_dead(self, job_type: str) -> Optional[Handler]:
+        return self._dead.get(job_type)
 
     def register(self, job_type: str) -> Callable[[Handler], Handler]:
         def deco(fn: Handler) -> Handler:
@@ -68,10 +82,32 @@ class Worker:
                     raise
         except Exception as exc:  # noqa: BLE001 - any handler error becomes a retry
             log.exception("job %s (%s) failed", job.id, job.job_type)
-            self._queue.fail(job.id, "%s: %s" % (type(exc).__name__, exc))
+            error = "%s: %s" % (type(exc).__name__, exc)
+            self._queue.fail(job.id, error)
+            self._audit_failure(job, error)
         else:
             self._queue.ack(job.id)
         return True
+
+    def _audit_failure(self, job: JobRecord, error: str) -> None:
+        """Audit a failed attempt (`job.failed`, will retry) or the final one (`job.dead`) and run the dead hook."""
+        dead = job.attempts >= job.max_attempts
+        try:
+            with self._factory() as session:
+                audit.record(
+                    session, audit.SYSTEM, "job.dead" if dead else "job.failed", "job", job.id,
+                    after={
+                        "status": "dead" if dead else "queued", "attempts": job.attempts,
+                        "max_attempts": job.max_attempts, "last_error": error,
+                    },
+                    context={"job_type": job.job_type, "queue": job.queue, "payload": job.payload},
+                )
+                hook = self._handlers.get_dead(job.job_type) if dead else None
+                if hook is not None:
+                    hook(session, job)
+                session.commit()
+        except Exception:  # noqa: BLE001 - never let bookkeeping kill the worker
+            log.exception("could not audit failure of job %s", job.id)
 
     def drain(self, max_jobs: int = 1000) -> int:
         """Run until no job is currently available. Returns the number processed."""

@@ -47,6 +47,7 @@ any reject -> rejected
   - `stock_unavailable`: stock API still failing after 3 attempts (honour `retry_after_seconds`; sleep injectable). Processing continues with the flag.
   - `discontinued`: product status `discontinued`; detail includes `replaced_by`. Never auto-substitute.
   - `expired_contract` (see pricing). `manual_price`: a person set a price (`price_source=manual`).
+  - **Manual price rule (rule 2)**: any non-removed line with `price_source=manual` forces step 1 to at least `regional_manager`, so a different person approves the price change. `manual_price` and `no_available_approver` do not trigger or block step 0.
 - Flag resolutions: `confirmed` (data ok / accept as-is), `backorder`, `substitute` (part number change -> re-price + re-check stock), `remove` (line `removed=true`), `accepted` (keep list price). Resolution requires a note for `confirmed`.
 - **Duplicates**: same `rfq_id` and same `lines_hash` (sha256 of lines normalised to sorted `(part_number, quantity, unit)`) as another draft whose `created_at` is within 24h before this one -> draft `status=duplicate`, `duplicate_of` set, no quote, no approval request, audit `draft.duplicate`.
 

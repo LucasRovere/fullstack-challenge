@@ -61,6 +61,14 @@
 {% else %}<p class="muted">No flags.</p>{% endif %}
 
 {% if can_edit %}
+<h2>Edit discount</h2>
+<form class="inline" method="post" action="/quotes/{{ quote.id }}/discount">
+  <input type="hidden" name="version" value="{{ quote.version }}">
+  Quote discount (now {{ "{:.2f}".format(quote.proposed_discount_pct) }}%):
+  <input type="text" name="proposed_discount_pct" placeholder="new %" style="width:6rem">
+  <button type="submit">Change</button>
+  <span class="muted">a changed discount needs approval by a regional manager or above</span>
+</form>
 <h2>Edit lines</h2>
 {% for l in lines if not l.removed %}
 <form class="inline" method="post" action="/quotes/{{ quote.id }}/lines/{{ l.id }}/edit">

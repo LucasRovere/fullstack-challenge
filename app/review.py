@@ -11,14 +11,14 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import audit, clock, flags, pricing
-from app.flags import MANUAL_PRICE, NO_AVAILABLE_APPROVER
+from app.flags import DISCOUNT_CHANGED, MANUAL_PRICE, NO_AVAILABLE_APPROVER
 from app.models import ApprovalStep, ContractPrice, Product, Quote, QuoteFlag, QuoteLine, User
 from app.routing import QUOTE_STATUS_FOR_SEQUENCE, route_quote
 from app.rules import load_rules
 from app.stock_client import get_stock_client
 
 FINAL_STATUSES = ("approved", "rejected")
-NON_BLOCKING = (MANUAL_PRICE, NO_AVAILABLE_APPROVER)
+NON_BLOCKING = (MANUAL_PRICE, NO_AVAILABLE_APPROVER, DISCOUNT_CHANGED)
 RESOLUTIONS = ("confirmed", "backorder", "substitute", "remove", "accepted")
 LINE_RESOLUTIONS = ("substitute", "remove")
 
@@ -292,6 +292,61 @@ def _raise_manual_price(db: Session, quote: Quote, line: QuoteLine, previous: De
         flag.status, flag.resolution, flag.resolved_by, flag.resolved_at, flag.note = "open", None, None, None, None
         _audit_change(db, actor, "flag.reopened", "quote_flag", flag.id, quote, before, _flag_snapshot(flag),
                       {"code": MANUAL_PRICE, "detail": detail})
+
+
+def edit_discount(db: Session, quote: Quote, new_pct: Decimal, actor: User, version: int) -> Quote:
+    """Change the quote-level discount (specialist assigned to step 0 or 2 only). Re-prices every line and the totals.
+
+    Rule 2: a discount a person changed must be approved by someone else, so the quote carries a `discount_changed`
+    flag that forces step 1 to at least regional_manager. Edited at step 2 it re-routes (old steps superseded).
+    """
+    _check_writable(quote)
+    if actor.role != load_rules().specialist_role:
+        raise PermissionDenied("only a quote specialist can change the discount")
+    step = _pending_step(db, quote, actor, (0, 2))
+    if new_pct is None or new_pct < 0 or new_pct > 100:
+        raise Invalid("proposed_discount_pct must be between 0 and 100")
+    new_pct = new_pct.quantize(pricing.PCT_Q)
+    if new_pct == quote.proposed_discount_pct:
+        raise Invalid("discount is already %s%%" % new_pct)
+    _lock(db, quote, version)
+
+    before = {"proposed_discount_pct": quote.proposed_discount_pct, **_quote_snapshot(quote)}
+    previous = quote.proposed_discount_pct
+    quote.proposed_discount_pct = new_pct
+    lines = _lines(db, quote)
+    for line in lines:
+        line.discount_pct = new_pct
+        _reprice_line(line, quote)
+    t = pricing.totals(lines)
+    quote.list_total, quote.net_total, quote.effective_discount_pct = t
+    quote.updated_at = clock.utcnow()
+    _audit_change(db, actor, "quote.discount_changed", "quote", quote.id, quote, before,
+                  {"proposed_discount_pct": new_pct, **_quote_snapshot(quote)},
+                  {"step_sequence": step.sequence, "lines": len(lines)})
+    _raise_discount_changed(db, quote, previous, actor)
+    _sync(db, quote, lines)
+    if step.sequence == 2:
+        route_quote(db, quote, actor.id)
+    db.flush()
+    return quote
+
+
+def _raise_discount_changed(db: Session, quote: Quote, previous: Decimal, actor: User) -> None:
+    detail = {"previous_discount_pct": str(previous), "discount_pct": str(quote.proposed_discount_pct), "set_by": actor.id}
+    flag = db.scalars(select(QuoteFlag).where(QuoteFlag.quote_id == quote.id, QuoteFlag.code == DISCOUNT_CHANGED)).first()
+    if flag is None:
+        flag = QuoteFlag(quote_id=quote.id, line_id=None, code=DISCOUNT_CHANGED, detail=detail, status="open")
+        db.add(flag)
+        db.flush()
+        audit.record(db, actor.id, "flag.raised", "quote_flag", flag.id, quote_id=quote.id,
+                     after={"code": DISCOUNT_CHANGED, "line_id": None, "status": "open", "detail": detail})
+    else:
+        before = _flag_snapshot(flag)
+        flag.detail = detail
+        flag.status, flag.resolution, flag.resolved_by, flag.resolved_at, flag.note = "open", None, None, None, None
+        _audit_change(db, actor, "flag.reopened", "quote_flag", flag.id, quote, before, _flag_snapshot(flag),
+                      {"code": DISCOUNT_CHANGED, "detail": detail})
 
 
 def _decide(step: ApprovalStep, status: str, actor: User, comment: Optional[str]) -> None:

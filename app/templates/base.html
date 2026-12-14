@@ -24,7 +24,7 @@
   </style>
 </head>
 <body>
-  <header><strong>Ridgeline Quote Approvals</strong> &middot; <a href="/">Home</a> &middot; <a href="/quotes">Quotes</a> &middot; <a href="/inbox">Inbox{% if inbox_count is not none %} <span class="badge">{{ inbox_count }}</span>{% endif %}</a> &middot; <a href="/admin/queue">Queue</a>{% if nav_user %} &middot; <span class="muted">{{ nav_user.name }} ({{ nav_user.role }})</span>{% endif %}</header>
+  <header><strong>Ridgeline Quote Approvals</strong> &middot; <a href="/">Home</a> &middot; <a href="/quotes">Quotes</a> &middot; <a href="/inbox">Inbox{% if inbox_count is not none %} <span class="badge">{{ inbox_count }}</span>{% endif %}</a> &middot; <a href="/admin/queue">Queue</a> &middot; <a href="/audit">Audit</a>{% if nav_user %} &middot; <span class="muted">{{ nav_user.name }} ({{ nav_user.role }})</span>{% endif %}</header>
   {% block content %}{% endblock %}
 </body>
 </html>

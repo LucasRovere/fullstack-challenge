@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit, clock
-from app.flags import MANUAL_PRICE, NO_AVAILABLE_APPROVER
+from app.flags import DISCOUNT_CHANGED, MANUAL_PRICE, NO_AVAILABLE_APPROVER
 from app.models import ApprovalStep, Customer, Quote, QuoteFlag, QuoteLine, User
 from app.rules import Rules, load_rules
 
@@ -21,7 +21,7 @@ VP_SALES = "vp_sales"
 NON_FINAL = ("waiting", "pending")
 QUOTE_STATUS_FOR_SEQUENCE = {0: "pending_review", 1: "pending_approval", 2: "pending_signoff"}
 CLEARED = "condition_cleared"
-NON_BLOCKING_CODES = (NO_AVAILABLE_APPROVER, MANUAL_PRICE)
+NON_BLOCKING_CODES = (NO_AVAILABLE_APPROVER, MANUAL_PRICE, DISCOUNT_CHANGED)
 
 
 def _money(v: Decimal) -> str:
@@ -37,14 +37,16 @@ def _num(v: Decimal) -> str:
 
 
 MANUAL_PRICE_REASON = "manual price needs approval by a different person"
+DISCOUNT_CHANGED_REASON = "discount changed by a specialist needs approval by a different person"
 
 
 def approval_level(
-    rules: Rules, eff_discount: Decimal, net_total: Decimal, manual_price: bool = False
+    rules: Rules, eff_discount: Decimal, net_total: Decimal, manual_price: bool = False,
+    discount_changed: bool = False,
 ) -> Tuple[str, str]:
     """(level, reason). Strict '>' on discount; '>=' on net total: exactly 15 -> specialist, exactly 25 -> manager.
 
-    A manual price (rule 2: a price change a person must approve) lifts a specialist-only quote to at least
+    A manual price or an edited discount (rule 2: a price change a person must approve) lifts a specialist-only quote to at least
     regional manager, so the specialist who set the price is never the only approver.
     """
     if eff_discount > rules.vp_discount_over_pct:
@@ -56,6 +58,8 @@ def approval_level(
         reasons.append("net total %s >= %s" % (_money(net_total), _money(rules.manager_net_total_at_least)))
     if manual_price:
         reasons.append(MANUAL_PRICE_REASON)
+    if discount_changed:
+        reasons.append(DISCOUNT_CHANGED_REASON)
     if reasons:
         return REGIONAL_MANAGER, "; ".join(reasons)
     return SPECIALIST, "discount %s%% <= %s%% and net total %s < %s" % (
@@ -107,7 +111,7 @@ def find_role_user(db: Session, role: str, region: Optional[str] = None) -> Opti
 
 
 def _open_flags(db: Session, quote: Quote) -> List[QuoteFlag]:
-    """Open flags that need specialist review. no_available_approver (routing-raised) and manual_price (needs a
+    """Open flags that need specialist review. no_available_approver (routing-raised) and manual_price/discount_changed (need a
     manager, not a review) do not block step 0."""
     return list(db.scalars(
         select(QuoteFlag)
@@ -122,6 +126,13 @@ def _open_flags(db: Session, quote: Quote) -> List[QuoteFlag]:
 def has_manual_price(db: Session, quote: Quote) -> bool:
     return db.scalars(
         select(QuoteLine.id).where(QuoteLine.quote_id == quote.id, QuoteLine.price_source == "manual", QuoteLine.removed.is_(False))
+    ).first() is not None
+
+
+def has_discount_changed(db: Session, quote: Quote) -> bool:
+    """A specialist edited the quote discount (sticky: the marker flag is never deleted)."""
+    return db.scalars(
+        select(QuoteFlag.id).where(QuoteFlag.quote_id == quote.id, QuoteFlag.code == DISCOUNT_CHANGED)
     ).first() is not None
 
 
@@ -161,7 +172,8 @@ def route_quote(db: Session, quote: Quote, actor_id: str = audit.SYSTEM, rules: 
 
     # 3. level (stored even while flagged: it is what step 1 will use once flags are resolved)
     customer = db.get(Customer, quote.customer_id)
-    level, level_reason = approval_level(rules, quote.effective_discount_pct, quote.net_total, has_manual_price(db, quote))
+    level, level_reason = approval_level(rules, quote.effective_discount_pct, quote.net_total, has_manual_price(db, quote),
+        has_discount_changed(db, quote))
     quote.approval_level = level
     quote.rules_version = rules.version
 

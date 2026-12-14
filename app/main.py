@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
-from app.routers import admin, drafts, quotes, quotes_api, session, ui
+from app.routers import admin, audit, drafts, quotes, quotes_api, session, ui
 from app.seed import init_db
 from app.worker import build_worker
 
@@ -28,6 +28,8 @@ app.include_router(drafts.router)
 app.include_router(admin.router)
 app.include_router(quotes.router)
 app.include_router(quotes_api.router)
+app.include_router(audit.api_router)
+app.include_router(audit.page_router)
 
 
 @app.get("/health")

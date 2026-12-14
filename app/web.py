@@ -1,4 +1,5 @@
 """Shared Jinja2 setup for server-rendered pages (filters, nav context)."""
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -28,6 +29,19 @@ templates.env.filters["chicago"] = lambda dt: (
 )
 templates.env.filters["money"] = lambda v: "${:,.2f}".format(v) if v is not None else ""
 templates.env.filters["pct"] = lambda v: "{:.2f}%".format(v) if v is not None else ""
+
+
+def _show(v) -> str:
+    return "-" if v is None else (v if isinstance(v, str) else json.dumps(v, sort_keys=True))
+
+
+def _changes(event) -> list:
+    """Readable (field, before, after) triples for an audit event; a missing side renders as '-'."""
+    before, after = event.before or {}, event.after or {}
+    return [(k, _show(before.get(k)), _show(after.get(k))) for k in sorted(set(before) | set(after))]
+
+
+templates.env.filters["changes"] = _changes
 
 
 def pending_count(db: Session, user_id: str) -> int:

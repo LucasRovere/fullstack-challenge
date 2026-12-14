@@ -73,3 +73,11 @@ def process_draft(db: Session, job: JobRecord) -> None:
     for step in DRAFT_PIPELINE:
         step(db, draft)
     _set_status(db, draft, "processed", "draft.processed")
+
+
+@registry.register_dead("process_draft")
+def process_draft_dead(db: Session, job: JobRecord) -> None:
+    """All attempts used: the draft is marked `failed` so it is visible on /admin/queue (no quote is created)."""
+    draft = db.get(Draft, job.payload["draft_id"])
+    if draft is not None and draft.status == "received":
+        _set_status(db, draft, "failed", "draft.failed")
